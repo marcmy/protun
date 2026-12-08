@@ -77,19 +77,21 @@ jobs:
       - name: Trace vulnerable and unmaintained dependency parents
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
           report="$RUNNER_TEMP/rustsec-dependency-paths.txt"
           : > "$report"
+          metadata=$(cargo metadata --locked --all-features --format-version 1)
+          packages=$(jq -r '.packages[] | "\(.name)@\(.version)"' <<< "$metadata")
           for crate in \
             crypto-bigint@0.5.5 rsa@0.9.10 \
             basic-toml@0.1.10 bincode@2.0.1 paste@1.0.15 \
             rustls-pemfile@2.2.0 unsafe-libyaml@0.2.11; do
             printf '\n=== %s ===\n' "$crate" | tee -a "$report"
-            cargo tree --all-features --target all --invert "$crate" 2>&1 | tee -a "$report"
-            status="${PIPESTATUS[0]}"
-            if [ "$status" -ne 0 ]; then
-              echo "Could not trace $crate (exit code $status)" | tee -a "$report"
+            if ! grep -Fxq "$crate" <<< "$packages"; then
+              echo "Not in the resolved dependency graph" | tee -a "$report"
+              continue
             fi
+            cargo tree --locked --all-features --target all --invert "$crate" 2>&1 | tee -a "$report"
           done
       - name: Preserve reverse dependency chains
         if: always()
