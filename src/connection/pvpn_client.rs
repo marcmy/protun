@@ -30,7 +30,7 @@ use crate::connection::time::{ClientMonotonicFactory, ClientRealtimeFactory};
 use crate::connection::util::{error_kind_to_socket_err};
 
 #[cfg(feature = "local-agent")]
-use pvpnclient::{Ed25519PrivateKey, LocalAgentAction, LocalAgentCertificate, LocalAgentMessage, MuonAuth};
+use pvpnclient::{ClientEvent, Ed25519PrivateKey, LocalAgentAction, LocalAgentCertificate, LocalAgentMessage, MuonAuth};
 
 /// Abstraction over [pvpnclient::pvpnclient::Client]
 pub trait PvpnClient {
@@ -55,6 +55,16 @@ pub trait PvpnClient {
     #[cfg(feature = "local-agent")]
     fn push_local_agent(&mut self, action: LocalAgentAction);
 }
+#[cfg(feature = "local-agent")]
+fn next_local_agent_message(mut pull: impl FnMut() -> Option<ClientEvent>) -> Option<LocalAgentMessage> {
+    while let Some(event) = pull() {
+        if let ClientEvent::LocalAgent(message) = event {
+            return Some(message);
+        }
+    }
+    None
+}
+
 pub(crate) struct PvpnClientImpl<'a> {
     c: Client<'a>,
     need_pull: bool,
@@ -133,6 +143,9 @@ impl <'a> PvpnClient for PvpnClientImpl<'a> {
             realtime_now
         );
         self.handle_result(result);
+        #[cfg(not(feature = "local-agent"))]
+        // v9 queues tunnel telemetry even when the local agent is not compiled in.
+        while self.c.pull_event().is_some() {}
         (monotonic_now, realtime_now)
     }
 
@@ -158,7 +171,7 @@ impl <'a> PvpnClient for PvpnClientImpl<'a> {
 
     #[cfg(feature = "local-agent")]
     fn pull_local_agent(&mut self) -> Option<LocalAgentMessage> {
-        self.c.pull_local_agent()
+        next_local_agent_message(|| self.c.pull_event())
     }
 
     #[cfg(feature = "local-agent")]
@@ -189,6 +202,7 @@ impl <'a> PvpnClient for PvpnClientImpl<'a> {
         // needed for testing
     }
 
+    #[allow(deprecated, reason = "Keep the current tunnel-state snapshot; v9 tunnel events are telemetry")]
     fn get_tunnel_info(&mut self) -> Option<TunnelInfo> {
         let tunnel_info = self.c.tunnel_info();
         self.handle_result(&tunnel_info);
@@ -218,5 +232,26 @@ impl <'a> PvpnClient for PvpnClientImpl<'a> {
         };
         self.handle_result(&capture_id);
         capture_id.value
+    }
+}
+
+#[cfg(all(test, feature = "local-agent"))]
+mod event_tests {
+    use super::next_local_agent_message;
+    use pvpnclient::{ClientEvent, LocalAgentMessage, TunnelEvent};
+
+    #[test]
+    fn local_agent_messages_keep_their_order_between_tunnel_events() {
+        let mut events = [
+            ClientEvent::Tunnel(TunnelEvent::EndpointsExhausted),
+            ClientEvent::LocalAgent(LocalAgentMessage::MuonForkSelectorNeeded),
+            ClientEvent::Tunnel(TunnelEvent::EndpointsExhausted),
+            ClientEvent::LocalAgent(LocalAgentMessage::LocalAgentConnected),
+            ClientEvent::Tunnel(TunnelEvent::EndpointsExhausted),
+        ].into_iter();
+        assert!(matches!(next_local_agent_message(|| events.next()), Some(LocalAgentMessage::MuonForkSelectorNeeded)));
+        assert!(matches!(next_local_agent_message(|| events.next()), Some(LocalAgentMessage::LocalAgentConnected)));
+        assert!(next_local_agent_message(|| events.next()).is_none());
+        assert!(events.next().is_none());
     }
 }
