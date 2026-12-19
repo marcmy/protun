@@ -4,6 +4,13 @@ on:
   pull_request:
     paths:
       - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - uniffi.toml
+      - uniffi-bindgen.rs
+      - .gitmodules
+      - '.cargo/**'
+      - 'build/**'
       - 'src/**'
       - '.github/workflows/rust-compatibility.yml'
   workflow_dispatch:

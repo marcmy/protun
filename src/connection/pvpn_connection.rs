@@ -377,14 +377,13 @@ impl PvpnConnection {
             }
         }
         #[cfg(feature = "local-agent")]
-        // Don't pull local agent if not in local-agent mode.
-        if let Some(_) = &mut self.local_agent_handler {
-            while let Some(local_agent_message) = self.client.pull_local_agent() {
-                if let Some(handler) = &mut self.local_agent_handler {
-                    let event = handler.handle_message(local_agent_message);
-                    if let Some(event) = event {
-                        self.emit_event(event);
-                    }
+        // Drain the shared v9 event queue in both modes; only the local agent
+        // uses its messages. Connection state still comes from get_tunnel_info.
+        while let Some(local_agent_message) = self.client.pull_local_agent() {
+            if let Some(handler) = &mut self.local_agent_handler {
+                let event = handler.handle_message(local_agent_message);
+                if let Some(event) = event {
+                    self.emit_event(event);
                 }
             }
         }
