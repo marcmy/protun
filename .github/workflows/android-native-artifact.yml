@@ -4,6 +4,13 @@ on:
   pull_request:
     paths:
       - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - uniffi.toml
+      - uniffi-bindgen.rs
+      - .gitmodules
+      - '.cargo/**'
+      - 'build/**'
       - 'src/**'
       - 'vpn-core-android/**'
       - '.github/workflows/android-native-artifact.yml'
